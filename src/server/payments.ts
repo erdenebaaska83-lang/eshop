@@ -140,7 +140,7 @@ export async function afterPaid(r: MarkPaidResult) {
   }
 }
 
-async function orderWithItems(orderId: number) {
+export async function orderWithItems(orderId: number) {
   const [o] = await db.select().from(s.orders).where(eq(s.orders.id, orderId));
   const items = o ? await db.select().from(s.orderItems).where(eq(s.orderItems.orderId, orderId)) : [];
   return o ? { ...o, items } : undefined;
@@ -160,8 +160,21 @@ export async function sendConfirmation(orderId: number) {
     .returning({ id: s.orders.id });
   if (!claimed) return "skipped" as const;
   const o = (await orderWithItems(orderId))!;
+  const res = await sendEmail({ ...confirmationEmail(o), idempotencyKey: `order-confirmation-${o.id}` });
+  if (res.sent) {
+    await db.insert(s.orderEvents).values({ orderId, status: o.status, actor: "Систем", note: `Баталгаажуулах имэйл илгээв (${o.email})` });
+    return "sent" as const;
+  }
+  if (res.reason === "failed") {
+    await db.update(s.orders).set({ confirmationEmailSentAt: null }).where(eq(s.orders.id, orderId));
+    await db.insert(s.paymentEvents).values({ orderId, source: "system", type: "email_failed", error: res.error?.slice(0, 500) });
+  }
+  return res.reason;
+}
+
+function confirmationEmail(o: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>) {
   const lines = o.items.map((i) => `• ${i.name}${i.options ? ` (${i.options})` : ""} × ${i.qty} — ${formatPrice(i.unitPriceMnt * i.qty)}`);
-  const res = await sendEmail({
+  return {
     to: o.email,
     subject: `${orderNumber(o.id)} захиалга баталгаажлаа`,
     text: [
@@ -175,17 +188,20 @@ export async function sendConfirmation(orderId: number) {
       ``,
       `И-баримт автоматаар олгогдоно. Хүргэлтийн мэдээллийг утсаар мэдэгдэнэ.`,
     ].join("\n"),
-    idempotencyKey: `order-confirmation-${o.id}`,
-  });
+  };
+}
+
+/** Admin "resend confirmation": a fresh send (new idempotency key); logged on the order only once Resend accepted it. */
+export async function resendConfirmation(orderId: number, actor: string) {
+  const o = await orderWithItems(orderId);
+  if (!o) return { sent: false as const, reason: "not_found" as const };
+  if (!(PAID_STATES as readonly string[]).includes(o.status)) return { sent: false as const, reason: "not_paid" as const };
+  const res = await sendEmail({ ...confirmationEmail(o), idempotencyKey: `order-confirmation-${o.id}-resend-${crypto.randomUUID()}` });
   if (res.sent) {
-    await db.insert(s.orderEvents).values({ orderId, status: o.status, actor: "Систем", note: `Баталгаажуулах имэйл илгээв (${o.email})` });
-    return "sent" as const;
+    await db.insert(s.orderEvents).values({ orderId, status: o.status, actor, note: `Баталгаажуулах имэйлийг дахин илгээв (${o.email})` });
+    await db.update(s.orders).set({ confirmationEmailSentAt: sql`coalesce(${s.orders.confirmationEmailSentAt}, now())` }).where(eq(s.orders.id, orderId));
   }
-  if (res.reason === "failed") {
-    await db.update(s.orders).set({ confirmationEmailSentAt: null }).where(eq(s.orders.id, orderId));
-    await db.insert(s.paymentEvents).values({ orderId, source: "system", type: "email_failed", error: res.error?.slice(0, 500) });
-  }
-  return res.reason;
+  return res;
 }
 
 /** Late payment that can't be fulfilled: tell the shopper (refund by bank transfer) and the admin. */
@@ -210,17 +226,22 @@ async function notifyNeedsRefund(orderId: number) {
 
 /* ---------- eBarimt (plan §4.3) ---------- */
 
-/** POST /ebarimt/receipts body in a fixed field order; rebuilt from the immutable order snapshot, so retries match. */
-export function receiptBody(o: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>) {
-  const items = o.items.map((i) => ({ name: [i.name, i.options].filter(Boolean).join(" ").slice(0, 200), qty: i.qty, unitPrice: i.unitPriceMnt }));
-  if (o.shippingMnt > 0) items.push({ name: SHIPPING[o.shippingMethod].label, qty: 1, unitPrice: o.shippingMnt });
-  return JSON.stringify({
-    amount: o.totalMnt,
-    items,
-    paymentCode: "BANK_TRANSFER_QPAY",
+/**
+ * POST /ebarimt/receipts body in a fixed field order, rebuilt from immutable data (order snapshot, receipt row), so a
+ * retry resends the same bytes. seq 1 itemizes the order; a later seq (re-issued after a partial refund) is one line
+ * for the amount still kept (`name` instead of `items`, as the API allows).
+ */
+export function receiptBody(o: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>, receipt: { seq: number; amountMnt: number } = { seq: 1, amountMnt: o.totalMnt }) {
+  const buyer = {
     ...(o.ebarimtType === "org" && o.ebarimtRegNo ? { customerRegNo: o.ebarimtRegNo } : {}),
     ...(o.ebarimtType === "citizen" && o.ebarimtConsumerNo ? { consumerNo: o.ebarimtConsumerNo } : {}),
-  });
+  };
+  if (receipt.seq > 1) {
+    return JSON.stringify({ amount: receipt.amountMnt, name: `${orderNumber(o.id)} худалдан авалт (буцаалтын дараах дүн)`, paymentCode: "BANK_TRANSFER_QPAY", ...buyer });
+  }
+  const items = o.items.map((i) => ({ name: [i.name, i.options].filter(Boolean).join(" ").slice(0, 200), qty: i.qty, unitPrice: i.unitPriceMnt }));
+  if (o.shippingMnt > 0) items.push({ name: SHIPPING[o.shippingMethod].label, qty: 1, unitPrice: o.shippingMnt });
+  return JSON.stringify({ amount: o.totalMnt, items, paymentCode: "BANK_TRANSFER_QPAY", ...buyer });
 }
 
 /** Issues receipt seq 1 for a paid order (no-op when it exists and isn't due for a retry). */
@@ -256,7 +277,7 @@ export async function processReceipt(receiptId: number, order?: Awaited<ReturnTy
   if (!r) return "skipped" as const;
   const o = order ?? (await orderWithItems(r.orderId))!;
   try {
-    const res = await createReceipt(r.idempotencyKey, receiptBody(o));
+    const res = await createReceipt(r.idempotencyKey, receiptBody(o, r));
     await db
       .update(s.ebarimtReceipts)
       .set({

@@ -106,6 +106,7 @@ export const ebarimtStatusLabel: Record<EbarimtStatus, string> = {
 
 export type OrderItemView = {
   id: number;
+  productId?: number; // null once the product is deleted
   slug: string;
   name: string;
   sku: string;
@@ -141,6 +142,32 @@ export type PaymentView = { id: number; invoiceId?: string; status: PaymentStatu
 export type ReceiptView = { id: number; seq: number; status: EbarimtStatus; amountMnt: number; ddtd?: string; lottery?: string; issuedAt?: string; returnedAt?: string; error?: string };
 export type RefundView = { id: number; amountMnt: number; bankReference: string; reason: string; createdBy: string; createdAt: string };
 export type AdminOrderDetail = AdminOrder & { payments: PaymentView[]; receipts: ReceiptView[]; refunds: RefundView[] };
+
+/** What a shopper sees of their own order (no admin actors, internal notes or payment internals). */
+export type CustomerOrder = {
+  id: number;
+  number: string;
+  date: string;
+  status: OrderStatus;
+  items: OrderItemView[];
+  subtotalMnt: number;
+  shippingMnt: number;
+  totalMnt: number;
+  refundedMnt: number;
+  shippingMethod: ShippingMethod;
+  driver?: { name: string; phone?: string };
+  shippingAddress?: Address;
+  /** Set while the order is pending: pay before this or the hold is released. */
+  holdExpiresAt?: string;
+  events: { status: OrderStatus; at: string }[];
+};
+export type MyReview = { rating: number; title: string; body: string };
+export type CustomerOrderDetail = CustomerOrder & {
+  receipt?: { ddtd?: string; lottery?: string; amountMnt: number; issuedAt?: string };
+  /** Product ids in this order the shopper may review (delivered orders only; enforced again on submit). */
+  reviewable: number[];
+  reviews: Record<number, MyReview>;
+};
 
 export type InventoryRow = Variant & { productId: number; productSlug: string; productName: string; image: string };
 

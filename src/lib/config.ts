@@ -3,6 +3,10 @@
 export const STORE_NAME = "Maison";
 export const STORE_TAGLINE = "Goods for living";
 
+// Placeholders until the business confirms them (production checklist). Never a real person's address.
+export const SUPPORT_EMAIL = "help@maison.example";
+export const SUPPORT_PHONE = "[7700-0000]";
+
 /** Inventory is held for an unpaid order this long; the QPay invoice itself stays payable for 24h. */
 export const HOLD_MINUTES = 30;
 

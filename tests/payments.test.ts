@@ -279,7 +279,8 @@ describe.skipIf(!url)("payments (§6)", { timeout: 120_000 }, () => {
 
     // Hold expiry restores stock; a late payment with stock still available is accepted.
     const a = await openOrder(v);
-    await m.db.update(m.s.orders).set({ holdExpiresAt: new Date(Date.now() - 1000) }).where(m.eq(m.s.orders.id, a.orderId));
+    // DB clock, not the local one: a skewed dev machine would otherwise set a "past" time that is still future for Postgres.
+    await m.db.update(m.s.orders).set({ holdExpiresAt: m.sql`now() - interval '1 minute'` }).where(m.eq(m.s.orders.id, a.orderId));
     expect(await m.checkout.releaseExpiredHolds(500)).toBeGreaterThanOrEqual(1);
     expect((await orderOf(a.orderId)).status).toBe("cancelled");
     expect(await stockOf(v)).toBe(3);
@@ -291,7 +292,7 @@ describe.skipIf(!url)("payments (§6)", { timeout: 120_000 }, () => {
 
     // Late payment when the stock is gone: paid_needs_refund, customer + admin notified, order stays cancelled.
     const b = await openOrder(v);
-    await m.db.update(m.s.orders).set({ holdExpiresAt: new Date(Date.now() - 1000) }).where(m.eq(m.s.orders.id, b.orderId));
+    await m.db.update(m.s.orders).set({ holdExpiresAt: m.sql`now() - interval '1 minute'` }).where(m.eq(m.s.orders.id, b.orderId));
     await m.checkout.releaseExpiredHolds(500);
     await m.db.update(m.s.productVariants).set({ stock: 0 }).where(m.eq(m.s.productVariants.id, v));
     pay(b.payment.invoiceId!);

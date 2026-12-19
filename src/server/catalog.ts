@@ -65,6 +65,7 @@ export async function getAllProducts(): Promise<{ products: AdminProduct[]; cate
       highlights: p.highlights,
       specs: p.specs,
       variants: vs,
+      images,
       status: p.status,
       updatedAt: p.updatedAt.toISOString(),
       brand: p.brand,

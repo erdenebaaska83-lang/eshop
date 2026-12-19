@@ -58,3 +58,11 @@ const emailSchema = z
 
 /** Resend + alert recipient. Outside production a missing key means "don't send" (logged, never faked as sent). */
 export const emailEnv = lazy(() => emailSchema.parse(process.env));
+
+/** ImageKit upload signing (admin product editor). Undefined when not configured yet: uploads are then refused. */
+export const imagekitEnv = lazy(() => {
+  const e = z
+    .object({ NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY: opt(z.string().min(1)), IMAGEKIT_PRIVATE_KEY: opt(z.string().min(1)) })
+    .parse(process.env);
+  return e.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY && e.IMAGEKIT_PRIVATE_KEY ? { publicKey: e.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY, privateKey: e.IMAGEKIT_PRIVATE_KEY } : undefined;
+});

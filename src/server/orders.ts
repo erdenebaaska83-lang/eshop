@@ -3,10 +3,12 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { requireAdmin, requireUser } from "@/lib/auth/server";
-import { LOW_STOCK, type AdminOrder, type AdminOrderDetail } from "@/lib/catalog";
+import { LOW_STOCK, type AdminOrder, type AdminOrderDetail, type CustomerOrder, type CustomerOrderDetail } from "@/lib/catalog";
 import { TIME_ZONE } from "@/lib/config";
 import { formatPrice, orderNumber } from "@/lib/utils";
 import { getAllProducts } from "@/server/catalog";
+import { releaseOrder } from "@/server/checkout";
+import { myReviews, reviewableProductIds } from "@/server/reviews";
 
 // Orders are read fresh (never cached): per-user or admin-only, and they change with every status update.
 
@@ -16,24 +18,86 @@ export function parseOrderId(raw: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/* ---------- Shopper ---------- */
+
+type OrderRow = typeof s.orders.$inferSelect;
+const iso = (d: Date | null | undefined) => d?.toISOString();
+
+/**
+ * The shopper's view of an order: no admin actors, internal notes, bank references or emails. The timeline keeps
+ * the first event of each status (later rows with the same status are internal notes such as "email sent").
+ */
+function toCustomer(o: AdminOrder, row: OrderRow): CustomerOrder {
+  const seen = new Set<string>();
+  return {
+    id: o.id,
+    number: o.number,
+    date: o.date,
+    status: o.status,
+    items: o.items,
+    subtotalMnt: o.subtotalMnt,
+    shippingMnt: o.shippingMnt,
+    totalMnt: o.totalMnt,
+    refundedMnt: o.refundedMnt,
+    shippingMethod: o.shippingMethod,
+    driver: o.carrier ? { name: o.carrier, phone: o.trackingNumber } : undefined,
+    shippingAddress: o.shippingAddress,
+    holdExpiresAt: o.status === "pending" ? iso(row.holdExpiresAt) : undefined,
+    events: o.events.filter((e) => !seen.has(e.status) && seen.add(e.status)).map((e) => ({ status: e.status, at: e.at })),
+  };
+}
+
+/** Expired holds of this shopper are released on read (cron does the same every 5 minutes). */
+async function releaseMyExpired(rows: OrderRow[]) {
+  const due = rows.filter((o) => o.status === "pending" && o.holdExpiresAt && o.holdExpiresAt.getTime() < Date.now());
+  for (const o of due) await releaseOrder(o.id, "Төлбөрийн хугацаа дууссан", "Систем");
+  return due.length > 0;
+}
+
+/** The signed-in shopper's orders, newest first. */
+export async function getMyOrders(): Promise<CustomerOrder[]> {
+  const user = await requireUser("/account/orders");
+  const read = () => db.select().from(s.orders).where(eq(s.orders.userId, user.id)).orderBy(desc(s.orders.createdAt));
+  let rows = await read();
+  if (await releaseMyExpired(rows)) rows = await read();
+  return (await hydrate(rows)).map((o, i) => toCustomer(o, rows[i]));
+}
+
 /**
  * The signed-in shopper's own order, or undefined. Ownership is part of the WHERE clause, so another
  * customer's id (or a guest/seed order with user_id NULL) is indistinguishable from a missing one.
  */
-export async function getMyOrder(rawId: string) {
+export async function getMyOrder(rawId: string): Promise<CustomerOrderDetail | undefined> {
   const id = parseOrderId(rawId);
   const user = await requireUser(`/account/orders/${encodeURIComponent(rawId)}`);
   if (id === null) return undefined;
-  const [order] = await db.select().from(s.orders).where(and(eq(s.orders.id, id), eq(s.orders.userId, user.id)));
-  if (!order) return undefined;
-  const items = await db.select().from(s.orderItems).where(eq(s.orderItems.orderId, id));
-  return { ...order, items };
+  const read = () => db.select().from(s.orders).where(and(eq(s.orders.id, id), eq(s.orders.userId, user.id)));
+  let rows = await read();
+  if (!rows.length) return undefined;
+  if (await releaseMyExpired(rows)) rows = await read();
+  const [order] = (await hydrate(rows)).map((o) => toCustomer(o, rows[0]));
+
+  const productIds = [...new Set(order.items.flatMap((i) => (i.productId ? [i.productId] : [])))];
+  const [receipts, reviewable, reviews] = await Promise.all([
+    db
+      .select()
+      .from(s.ebarimtReceipts)
+      .where(and(eq(s.ebarimtReceipts.orderId, id), eq(s.ebarimtReceipts.status, "issued")))
+      .orderBy(desc(s.ebarimtReceipts.seq))
+      .limit(1),
+    reviewableProductIds(user.id, productIds),
+    myReviews(user.id, productIds),
+  ]);
+  const r = receipts[0];
+  return {
+    ...order,
+    receipt: r ? { ddtd: r.ddtd ?? undefined, lottery: r.lottery ?? undefined, amountMnt: r.amountMnt, issuedAt: iso(r.issuedAt) } : undefined,
+    reviewable,
+    reviews,
+  };
 }
 
 /* ---------- Admin ---------- */
-
-type OrderRow = typeof s.orders.$inferSelect;
-const iso = (d: Date | null | undefined) => d?.toISOString();
 
 /** Rows -> the admin UI shape, with items (+ product slug for links) and the event timeline. */
 async function hydrate(rows: OrderRow[]): Promise<AdminOrder[]> {
@@ -57,6 +121,7 @@ async function hydrate(rows: OrderRow[]): Promise<AdminOrder[]> {
       .filter((r) => r.item.orderId === o.id)
       .map(({ item, slug }) => ({
         id: item.id,
+        productId: item.productId ?? undefined,
         slug: slug ?? "",
         name: item.name,
         sku: item.sku,

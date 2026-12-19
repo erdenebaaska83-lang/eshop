@@ -161,6 +161,8 @@ export type CustomerOrder = {
   holdExpiresAt?: string;
   events: { status: OrderStatus; at: string }[];
 };
+/** The order card the stylist shows in chat; nothing internal. */
+export type ChatOrder = Pick<CustomerOrder, "id" | "number" | "status" | "driver">;
 export type MyReview = { rating: number; title: string; body: string };
 export type CustomerOrderDetail = CustomerOrder & {
   receipt?: { ddtd?: string; lottery?: string; amountMnt: number; issuedAt?: string };

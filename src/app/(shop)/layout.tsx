@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { FingerprintProvider } from "@fingerprint/react";
 import { SiteHeader } from "@/components/shop/site-header";
 import { SiteFooter } from "@/components/shop/site-footer";
 import { SessionStore } from "@/components/shop/session-store";
@@ -22,8 +23,14 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
       <Suspense>
         <CompareTray />
       </Suspense>
-      {/* Phase 8 wraps this in FingerprintProvider for the per-visitor AI quota. */}
-      <StylistChat />
+      {/* One identification per tab per hour: the server re-checks the event on every message. */}
+      <FingerprintProvider
+        apiKey={process.env.NEXT_PUBLIC_FINGERPRINT_PUBLIC_API_KEY ?? ""}
+        region={process.env.NEXT_PUBLIC_FINGERPRINT_REGION as "us" | "eu" | "ap" | undefined}
+        cache={{ storage: "sessionStorage", duration: "optimize-cost" }}
+      >
+        <StylistChat />
+      </FingerprintProvider>
     </StoreProvider>
   );
 }

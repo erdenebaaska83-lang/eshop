@@ -19,7 +19,11 @@ const serif = Literata({
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: { default: STORE_NAME, template: `%s · ${STORE_NAME}` },
-  description: "Өдөр тутмын амьдралд зориулан сонгосон эд зүйлс.",
+  description: "Өдөр тутмын амьдралд зориулан сонгосон тавилга, гэрэлтүүлэг, керамик, нэхмэл, сүлжмэл. Улаанбаатарт хүргэнэ, QPay-ээр төлнө.",
+  applicationName: STORE_NAME,
+  openGraph: { type: "website", siteName: STORE_NAME, locale: "mn_MN" },
+  twitter: { card: "summary_large_image" },
+  formatDetection: { telephone: false },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as s from "@/db/schema";
+import { adminAlertEmailFor } from "@/emails/admin-alert-email";
 import { adminAlertEmail, sendEmail } from "@/lib/email";
 
 /**
@@ -18,7 +19,7 @@ export async function alertAdmin(kind: string, message: string, ctx: { orderId?:
   const to = adminAlertEmail();
   if (!claimed.rows.length || !to) return { emailed: false };
   const hour = new Date().toISOString().slice(0, 13);
-  const res = await sendEmail({ to, subject: `[Maison] Анхааруулга: ${kind}`, text: message, idempotencyKey: `alert-${kind}-${hour}` });
+  const res = await sendEmail({ to, ...adminAlertEmailFor(kind, message), idempotencyKey: `alert-${kind}-${hour}` });
   return { emailed: res.sent };
 }
 

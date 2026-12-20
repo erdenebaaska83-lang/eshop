@@ -31,6 +31,9 @@ export const QPAY_FEE_RATE = 0.02;
 
 export const TIME_ZONE = "Asia/Ulaanbaatar";
 
+/** Free AI stylist messages per verified browser per Ulaanbaatar day. */
+export const AI_FREE_MESSAGES_PER_DAY = 3;
+
 /** Ulaanbaatar districts for the address form (plan A3). */
 export const UB_DISTRICTS = [
   "Багануур",

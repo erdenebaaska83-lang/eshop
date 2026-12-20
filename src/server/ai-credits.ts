@@ -2,10 +2,10 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
-import { TIME_ZONE } from "@/lib/config";
+import { AI_FREE_MESSAGES_PER_DAY, TIME_ZONE } from "@/lib/config";
 
 // Free AI messages per Fingerprint visitor per Ulaanbaatar calendar day (the ai_usage table).
-export const FREE_CREDITS = 3;
+export const FREE_CREDITS = AI_FREE_MESSAGES_PER_DAY;
 
 // The DB column default is the server's UTC date; the quota resets at midnight Ulaanbaatar time instead.
 const ubToday = sql`(now() at time zone ${TIME_ZONE})::date`;

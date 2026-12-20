@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Never production secrets here. DATABASE_URL_TEST must point at a Neon *test branch*:
+      # with it, DB tests and `next build` run; without it they are skipped (unit tests still run).
+      DATABASE_URL_TEST: ${{ secrets.DATABASE_URL_TEST }}
+      HAS_TEST_DB: ${{ secrets.DATABASE_URL_TEST != '' }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Migrations never touch neon_auth
+        run: node scripts/check-migrations.mjs
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Tests (DB tests skip without DATABASE_URL_TEST)
+        run: npm test
+      - name: Build (needs the test DB for prerendering)
+        if: env.HAS_TEST_DB == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_TEST }}
+          NEON_AUTH_BASE_URL: ${{ secrets.NEON_AUTH_BASE_URL_TEST }}
+          NEON_AUTH_COOKIE_SECRET: ${{ secrets.NEON_AUTH_COOKIE_SECRET_TEST }}
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          VERIFY_MN_MODE: mock
+        run: npm run build
+      - name: Build skipped
+        if: env.HAS_TEST_DB != 'true'
+        run: echo "::notice::next build skipped — add the DATABASE_URL_TEST secret (Neon test branch) to enable it."

@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import type { OrderStatus } from "@/db/schema";
+import { orderEmail } from "@/emails/order-email";
 import { sendEmail, type SendResult } from "@/lib/email";
 import { cancelReceipt, VerifyError } from "@/lib/verifymn";
 import { formatPrice, orderNumber } from "@/lib/utils";
@@ -104,19 +105,10 @@ export async function recordRefund(input: RefundInput) {
 /** Tells the customer the refund was sent. Logged on the order only once Resend accepted the message. */
 export async function sendRefundEmail(refundId: number): Promise<SendResult> {
   const [r] = await db.select().from(s.refunds).where(eq(s.refunds.id, refundId));
-  const [o] = r ? await db.select().from(s.orders).where(eq(s.orders.id, r.orderId)) : [];
+  const o = r ? await orderWithItems(r.orderId) : undefined;
   if (!r || !o) return { sent: false, reason: "failed", error: "not found" };
   const res = await sendEmail({
-    to: o.email,
-    subject: `${orderNumber(o.id)}: ${formatPrice(r.amountMnt)} буцаан шилжүүллээ`,
-    text: [
-      `Сайн байна уу,`,
-      ``,
-      `${orderNumber(o.id)} захиалгын ${formatPrice(r.amountMnt)}-ийг таны данс руу буцаан шилжүүллээ.`,
-      `Банкны гүйлгээний дугаар: ${r.bankReference}`,
-      ``,
-      `Асуух зүйл байвал энэ имэйлд хариу бичээрэй.`,
-    ].join("\n"),
+    ...orderEmail("refunded", o, { refundMnt: r.amountMnt, bankReference: r.bankReference }),
     idempotencyKey: `refund-${r.id}`,
   });
   if (res.sent) await db.insert(s.orderEvents).values({ orderId: o.id, status: o.status, actor: "Систем", note: `Буцаалтын имэйл илгээв (${o.email})` });

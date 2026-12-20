@@ -6,10 +6,10 @@ import { z } from "zod";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/server";
+import { orderEmail } from "@/emails/order-email";
 import { sendEmail, type SendResult } from "@/lib/email";
-import { orderNumber } from "@/lib/utils";
 import { canTransition, TransitionError, transitionOrder } from "@/server/order-status";
-import { resendConfirmation as resend } from "@/server/payments";
+import { orderWithItems, resendConfirmation as resend } from "@/server/payments";
 import { adjustReceipt, recordRefund, RefundError, sendRefundEmail } from "@/server/refunds";
 
 // Every action re-checks the admin role: server actions are public endpoints.
@@ -192,21 +192,9 @@ export async function updateFulfillment(orderId: number, input: z.infer<typeof F
   refresh();
 
   if (!to || !u.notify || (to !== "shipped" && to !== "delivered")) return { emailed: false, emailError: null };
-  const text =
-    to === "shipped"
-      ? [
-          `Сайн байна уу,`,
-          ``,
-          `Таны ${orderNumber(orderId)} захиалга хүргэлтэд гарлаа.`,
-          ...(u.driver ? [`Жолооч: ${u.driver}${u.driverPhone ? `, утас ${u.driverPhone}` : ""}`] : []),
-          ``,
-          `Хүргэлтийн өмнө жолооч тань руу залгана.`,
-        ]
-      : [`Сайн байна уу,`, ``, `Таны ${orderNumber(orderId)} захиалга хүргэгдлээ. Манайхаар үйлчлүүлсэнд баярлалаа!`];
+  const o = (await orderWithItems(orderId))!;
   const res = await sendEmail({
-    to: before.email,
-    subject: `${orderNumber(orderId)}: ${to === "shipped" ? "хүргэлтэд гарлаа" : "хүргэгдлээ"}`,
-    text: text.join("\n"),
+    ...orderEmail(to, o, { driver: u.driver || undefined, driverPhone: u.driverPhone || undefined }),
     idempotencyKey: `order-${to}-${orderId}`,
   });
   if (res.sent) await db.insert(s.orderEvents).values({ orderId, status: to, actor: "Систем", note: `Хэрэглэгчид имэйл илгээв (${before.email})` });

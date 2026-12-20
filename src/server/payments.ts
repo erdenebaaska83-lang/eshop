@@ -4,6 +4,7 @@ import { db, type Tx } from "@/db";
 import * as s from "@/db/schema";
 import type { PaymentEventSource } from "@/db/schema";
 import { paymentEnv } from "@/lib/env";
+import { orderEmail } from "@/emails/order-email";
 import { sendEmail } from "@/lib/email";
 import { createReceipt, getInvoice, redactSignature, verifyCallbackSignature, VerifyError, type Invoice } from "@/lib/verifymn";
 import { formatPrice, orderNumber } from "@/lib/utils";
@@ -160,7 +161,7 @@ export async function sendConfirmation(orderId: number) {
     .returning({ id: s.orders.id });
   if (!claimed) return "skipped" as const;
   const o = (await orderWithItems(orderId))!;
-  const res = await sendEmail({ ...confirmationEmail(o), idempotencyKey: `order-confirmation-${o.id}` });
+  const res = await sendEmail({ ...orderEmail("confirmation", o), idempotencyKey: `order-confirmation-${o.id}` });
   if (res.sent) {
     await db.insert(s.orderEvents).values({ orderId, status: o.status, actor: "Систем", note: `Баталгаажуулах имэйл илгээв (${o.email})` });
     return "sent" as const;
@@ -172,31 +173,12 @@ export async function sendConfirmation(orderId: number) {
   return res.reason;
 }
 
-function confirmationEmail(o: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>) {
-  const lines = o.items.map((i) => `• ${i.name}${i.options ? ` (${i.options})` : ""} × ${i.qty} — ${formatPrice(i.unitPriceMnt * i.qty)}`);
-  return {
-    to: o.email,
-    subject: `${orderNumber(o.id)} захиалга баталгаажлаа`,
-    text: [
-      `Сайн байна уу,`,
-      ``,
-      `Таны ${orderNumber(o.id)} захиалгын төлбөр амжилттай төлөгдлөө. Баярлалаа!`,
-      ``,
-      ...lines,
-      `${SHIPPING[o.shippingMethod].label}: ${o.shippingMnt ? formatPrice(o.shippingMnt) : "Үнэгүй"}`,
-      `Нийт: ${formatPrice(o.totalMnt)} (НӨАТ орсон)`,
-      ``,
-      `И-баримт автоматаар олгогдоно. Хүргэлтийн мэдээллийг утсаар мэдэгдэнэ.`,
-    ].join("\n"),
-  };
-}
-
 /** Admin "resend confirmation": a fresh send (new idempotency key); logged on the order only once Resend accepted it. */
 export async function resendConfirmation(orderId: number, actor: string) {
   const o = await orderWithItems(orderId);
   if (!o) return { sent: false as const, reason: "not_found" as const };
   if (!(PAID_STATES as readonly string[]).includes(o.status)) return { sent: false as const, reason: "not_paid" as const };
-  const res = await sendEmail({ ...confirmationEmail(o), idempotencyKey: `order-confirmation-${o.id}-resend-${crypto.randomUUID()}` });
+  const res = await sendEmail({ ...orderEmail("confirmation", o), idempotencyKey: `order-confirmation-${o.id}-resend-${crypto.randomUUID()}` });
   if (res.sent) {
     await db.insert(s.orderEvents).values({ orderId, status: o.status, actor, note: `Баталгаажуулах имэйлийг дахин илгээв (${o.email})` });
     await db.update(s.orders).set({ confirmationEmailSentAt: sql`coalesce(${s.orders.confirmationEmailSentAt}, now())` }).where(eq(s.orders.id, orderId));
@@ -208,19 +190,7 @@ export async function resendConfirmation(orderId: number, actor: string) {
 async function notifyNeedsRefund(orderId: number) {
   const o = await orderWithItems(orderId);
   if (!o) return;
-  await sendEmail({
-    to: o.email,
-    subject: `${orderNumber(o.id)}: таны төлбөрийг буцаан олгоно`,
-    text: [
-      `Сайн байна уу,`,
-      ``,
-      `${orderNumber(o.id)} захиалгын ${formatPrice(o.totalMnt)} төлбөр бидэнд орсон боловч захиалгын хугацаа дууссаны дараа төлөгдсөн тул бараа дууссан байна.`,
-      `Төлбөрийг бүтнээр нь буцаан шилжүүлнэ. Мөнгө хүлээн авах дансны дугаар, эзэмшигчийн нэрээ энэ имэйлд хариу бичиж илгээнэ үү.`,
-      ``,
-      `Төвөг удсанд хүлцэл өчье.`,
-    ].join("\n"),
-    idempotencyKey: `needs-refund-${o.id}`,
-  });
+  await sendEmail({ ...orderEmail("needs_refund", o), idempotencyKey: `needs-refund-${o.id}` });
   await alertAdmin(`paid_needs_refund:${o.id}`, `${orderNumber(o.id)}: хожуу төлбөр (${formatPrice(o.totalMnt)}) орсон, нөөц дууссан. Буцаалт хийх шаардлагатай.`, { orderId });
 }
 

@@ -40,8 +40,8 @@ export default async function Home() {
     <div className="space-y-24 md:space-y-32">
       {/* Hero + perks: the perks card overlaps the bottom edge of the full-bleed hero */}
       <div>
-        {/* No licensed video yet: HeroScroll shows the still poster; pass src="/videos/hero.mp4" once it exists. */}
-        <HeroScroll poster="/placeholder/hero.svg">
+        {/* No licensed video yet: HeroScroll shows the still poster. Locally, `npm run ref:images` supplies the reference video. */}
+        <HeroScroll src={process.env.NEXT_PUBLIC_REF_HERO_VIDEO || undefined} poster="/placeholder/hero.svg">
           <div className="relative mx-auto flex w-full max-w-7xl items-start px-4 pt-32 transition-colors duration-700 group-data-night/hero:text-background sm:px-6 md:items-center md:pt-18">
             <div className="max-w-xl space-y-8">
               <Eyebrow className="text-current opacity-75">Өвлийн цуглуулга · 2026</Eyebrow>

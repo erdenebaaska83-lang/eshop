@@ -13,7 +13,8 @@
     "db:seed": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed.ts",
     "user:role": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/set-role.ts",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "ref:images": "node scripts/fetch-ref-images.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

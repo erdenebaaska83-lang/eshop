@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
 // Validated per feature, on first use: a missing/invalid var fails loudly at the feature that needs it, and local
@@ -20,13 +21,16 @@ const paymentSchema = z
     VERIFY_MN_MODE: z.enum(["live", "mock"]).default("mock"),
     VERIFY_MN_BASE_URL: z.url().default("https://api.verify.mn"),
     VERIFY_MN_API_KEY: opt(z.string().startsWith("vrf_")),
-    VERIFY_MN_CALLBACK_SECRET: z.string().min(16, "VERIFY_MN_CALLBACK_SECRET is required (16+ chars; any random value in mock mode)"),
+    VERIFY_MN_CALLBACK_SECRET: opt(z.string().min(16, "VERIFY_MN_CALLBACK_SECRET must be 16+ chars")),
     VERIFY_MN_CALLBACK_SECRET_PREVIOUS: opt(z.string().min(16)),
     VERCEL_ENV: opt(z.enum(["production", "preview", "development"])),
   })
   .superRefine((e, ctx) => {
     if (e.VERIFY_MN_MODE === "live" && !e.VERIFY_MN_API_KEY) {
       ctx.addIssue({ code: "custom", path: ["VERIFY_MN_API_KEY"], message: "required when VERIFY_MN_MODE=live" });
+    }
+    if (e.VERIFY_MN_MODE === "live" && !e.VERIFY_MN_CALLBACK_SECRET) {
+      ctx.addIssue({ code: "custom", path: ["VERIFY_MN_CALLBACK_SECRET"], message: "required when VERIFY_MN_MODE=live (16+ chars)" });
     }
     // Mock payments must never be reachable in production.
     if (e.VERCEL_ENV === "production" && e.VERIFY_MN_MODE !== "live") {
@@ -35,7 +39,16 @@ const paymentSchema = z
     if (e.VERIFY_MN_MODE === "live" && !e.NEXT_PUBLIC_APP_URL.startsWith("https://")) {
       ctx.addIssue({ code: "custom", path: ["NEXT_PUBLIC_APP_URL"], message: "QPay callbacks require an https:// URL in live mode" });
     }
-  });
+  })
+  // Mock mode only signs its own simulated callbacks, so Verify.MN can be skipped entirely during development:
+  // without a configured secret, a random one lives for this server process. Live mode always requires the real one.
+  // Kept on globalThis so every bundle/module instance in the process signs and verifies with the same value.
+  .transform((e) => ({ ...e, VERIFY_MN_CALLBACK_SECRET: e.VERIFY_MN_CALLBACK_SECRET ?? mockCallbackSecret() }));
+
+function mockCallbackSecret(): string {
+  const g = globalThis as { __verifyMnMockSecret?: string };
+  return (g.__verifyMnMockSecret ??= randomBytes(32).toString("base64url"));
+}
 
 /** Verify.MN (QPay + eBarimt) settings. */
 export const paymentEnv = lazy(() => paymentSchema.parse(process.env));

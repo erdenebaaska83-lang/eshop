@@ -32,7 +32,7 @@ const DAY = 24 * HOUR;
 // Anchor "now" to the start of the current UTC day (or SEED_NOW) so re-running the same day gives identical data.
 const now = process.env.SEED_NOW ? Date.parse(process.env.SEED_NOW) : Math.floor(Date.now() / DAY) * DAY;
 
-const isProduction = process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+const isProduction = process.env.CONTEXT === "production" || process.env.NODE_ENV === "production";
 const withOrders = !process.argv.includes("--no-orders") && !isProduction;
 
 async function main() {

@@ -3,14 +3,14 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { getUser } from "@/lib/auth/server";
-import { paymentEnv } from "@/lib/env";
+import { isProduction, paymentEnv } from "@/lib/env";
 import { isMock, signCallback } from "@/lib/verifymn";
 
 // MOCK MODE ONLY: "pays" the shopper's open invoice, then delivers a signed callback to our own endpoint, exactly as
 // Verify.MN would — so the real signature check, GET-invoice and markPaid path is exercised. 404 in live mode, and
 // src/lib/env.ts refuses mock mode in production altogether.
 export async function POST(request: NextRequest) {
-  if (!isMock() || paymentEnv().VERCEL_ENV === "production") return new Response("not found", { status: 404 });
+  if (!isMock() || isProduction()) return new Response("not found", { status: 404 });
   const user = await getUser();
   if (!user) return new Response("unauthorized", { status: 401 });
   const { orderId } = (await request.json().catch(() => ({}))) as { orderId?: unknown };

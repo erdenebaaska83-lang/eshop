@@ -8,7 +8,7 @@ async function loadPaymentEnv(env: Record<string, string>) {
   return paymentEnv;
 }
 
-const BASE = { NEXT_PUBLIC_APP_URL: "http://localhost:3000", VERIFY_MN_API_KEY: "", VERIFY_MN_CALLBACK_SECRET: "", VERCEL_ENV: "" };
+const BASE = { NEXT_PUBLIC_APP_URL: "http://localhost:3000", VERIFY_MN_API_KEY: "", VERIFY_MN_CALLBACK_SECRET: "", DEPLOY_CONTEXT: "", CONTEXT: "" };
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -42,7 +42,17 @@ describe("payment env: Verify.MN can be skipped in mock mode", () => {
   });
 
   it("production still refuses mock mode", async () => {
-    const paymentEnv = await loadPaymentEnv({ ...BASE, VERIFY_MN_MODE: "mock", VERCEL_ENV: "production" });
+    const paymentEnv = await loadPaymentEnv({ ...BASE, VERIFY_MN_MODE: "mock", DEPLOY_CONTEXT: "production" });
     expect(() => paymentEnv()).toThrow(/must be 'live' in production/);
+  });
+
+  it("Netlify's build-time CONTEXT=production also refuses mock mode", async () => {
+    const paymentEnv = await loadPaymentEnv({ ...BASE, VERIFY_MN_MODE: "mock", CONTEXT: "production" });
+    expect(() => paymentEnv()).toThrow(/must be 'live' in production/);
+  });
+
+  it("deploy previews may use mock mode", async () => {
+    const paymentEnv = await loadPaymentEnv({ ...BASE, VERIFY_MN_MODE: "mock", DEPLOY_CONTEXT: "deploy-preview" });
+    expect(paymentEnv().VERIFY_MN_MODE).toBe("mock");
   });
 });

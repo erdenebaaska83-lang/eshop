@@ -8,6 +8,7 @@
 - Verify.MN (QPay + eBarimt)
 - Resend
 - OpenAI (AI stylist)
+- Netlify (байршуулалт, OpenNext adapter; cron нь `netlify/functions/reconcile.mts`)
 
 ## Эхлүүлэх
 
@@ -53,7 +54,7 @@ GitHub secrets-д Neon **test branch**-ийн `DATABASE_URL_TEST`, `NEON_AUTH_BA
 
 ## Production
 
-[docs/production-checklist.md](docs/production-checklist.md)-ийг бүрэн дуусгасны дараа гаргана.
+Netlify дээр байршуулна. `main` нь production, Pull Request бүр Deploy Preview болно. [docs/production-checklist.md](docs/production-checklist.md)-ийг бүрэн дуусгасны дараа гаргана. Netlify-д environment variables-ийг тохируулах заавар нь checklist-ийн §0-д байгаа.
 
 ## Ажлын урсгал
 

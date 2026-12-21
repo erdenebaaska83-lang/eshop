@@ -1,0 +1,9 @@
+# Netlify builds Next.js through its OpenNext adapter automatically (no plugin to pin).
+# Environment variables are set in Netlify → Project configuration → Environment variables, never here:
+# values declared in this file are not available to functions at runtime.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[functions]
+  directory = "netlify/functions"

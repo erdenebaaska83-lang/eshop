@@ -1,18 +1,33 @@
 # Production-д гаргахын өмнөх шалгах жагсаалт
 
-Доорх алхмуудыг дуусгасны дараа л `main`-ийг production руу гаргана. Нууц утгуудыг зөвхөн Vercel → Settings → Environment Variables (Production) хэсэгт өөрөө оруулна. Код, git, чат, лог руу хэзээ ч бичихгүй.
+Доорх алхмуудыг дуусгасны дараа л `main`-ийг production руу гаргана. Нууц утгуудыг зөвхөн Netlify → Project configuration → Environment variables хэсэгт өөрөө оруулна. Код, git, чат, лог руу хэзээ ч бичихгүй.
+
+## 0. Netlify
+
+- [ ] Netlify нь Next.js-ийг OpenNext adapter-аар автоматаар build хийнэ. Тохиргоо нь [netlify.toml](../netlify.toml)-д байгаа.
+- [ ] Environment variables-ийг deploy context тус бүрээр оруулна:
+  - **Production**: live утгууд.
+  - **Deploy Previews / Branch deploys**: `VERIFY_MN_MODE=mock`. Боломжтой бол Neon-ийн тусдаа preview branch-ийн өгөгдлийн сан ашиглана.
+- [ ] Scope нь **Builds** ба **Functions** хоёуланг агуулах ёстой. `netlify.toml`-д бичсэн утга functions-д хүрэхгүй.
+- [ ] Хувьсагч өөрчилсний дараа шинэ deploy хийнэ (Deploys → Trigger deploy). Хуучин deploy хуучин утгаа хадгалдаг.
+- [ ] Build-д доод тал нь дараах утгууд хэрэгтэй. Эдгээргүй бол `next build` унана:
+  - `DATABASE_URL`
+  - `NEON_AUTH_BASE_URL`
+  - `NEON_AUTH_COOKIE_SECRET`
+  - `NEXT_PUBLIC_APP_URL`
+- [ ] Production-ийг Netlify-ийн `CONTEXT=production`-оор таньдаг. Энэ утга build үед кодонд шингэдэг тул тусад нь тохируулах шаардлагагүй.
 
 ## 1. Verify.MN (QPay + eBarimt)
 
 - [ ] Verify.MN-д бүртгүүлж, төсөл үүсгэнэ. Брэндийн баталгаажуулалт дуусах ёстой.
 - [ ] QPay-г идэвхжүүлж, хүлээн авах байгууллагын дансаа холбоно. 2%-ийн төлөвлөгөөг сонгоно.
 - [ ] eBarimt-ийн борлуулагчаар бүртгүүлнэ (einvoice.ebarimt.mn). Verify.MN-ийн үлдэгдлээ цэнэглэнэ: баримт олгох, цуцлах бүрд 20₮ хасагдана. Үлдэгдэл дуусвал баримт олгогдохгүй.
-- [ ] Төслийн "Холболт" хэсгээс API key болон callback-ийн нууцыг авч Vercel-д оруулна:
+- [ ] Төслийн "Холболт" хэсгээс API key болон callback-ийн нууцыг авч Netlify-д (Production context) оруулна:
   - `VERIFY_MN_MODE=live`
   - `VERIFY_MN_API_KEY`: `vrf_`-ээр эхэлнэ.
   - `VERIFY_MN_CALLBACK_SECRET`
 - [ ] `NEXT_PUBLIC_APP_URL`-д `https://` бүхий жинхэнэ домэйноо оруулна. Live горимд QPay callback https шаарддаг.
-- [ ] Preview deploy дээр 100₮-ийн бодит гүйлгээ хийж дараахыг шалгана:
+- [ ] Production-оос өмнө түр live горимтой branch deploy дээр 100₮-ийн бодит гүйлгээ хийж дараахыг шалгана:
   - захиалга "Төлөгдсөн" болох
   - eBarimt олгогдох
   - баталгаажуулах email ирэх
@@ -32,12 +47,15 @@
 ## 3. Email (Resend)
 
 - [ ] Resend дээр домэйноо баталгаажуулна (SPF, DKIM).
-- [ ] Vercel-д `RESEND_API_KEY`, `EMAIL_FROM` (жишээ нь `Maison <orders@домэйн.mn>`), `ADMIN_ALERT_EMAIL`-ийг оруулна. Production-д эдгээр нь заавал байх ёстой.
+- [ ] Netlify-д `RESEND_API_KEY`, `EMAIL_FROM` (жишээ нь `Maison <orders@домэйн.mn>`), `ADMIN_ALERT_EMAIL`-ийг оруулна. Production-д эдгээр нь заавал байх ёстой.
 
 ## 4. Cron
 
-- [ ] `CRON_SECRET`-д 16-аас дээш тэмдэгттэй санамсаргүй утга оруулна.
-- [ ] Vercel Pro дээр `/api/cron/reconcile` 5 минут тутам ажиллаж байгааг Vercel → Cron Jobs-оос шалгана. Энэ cron хугацаа дууссан hold-ийг суллаж, төлбөр, eBarimt, email-ийг дахин оролдоно.
+- [ ] `CRON_SECRET`-д 16-аас дээш тэмдэгттэй санамсаргүй утга оруулна. Scope-д **Functions** заавал багтана.
+- [ ] Netlify → Logs → Functions хэсгээс `reconcile` scheduled function 5 минут тутам ажиллаж байгааг шалгана. Лог дээр `[cron] reconcile ok` гарах ёстой.
+  - Энэ cron хугацаа дууссан hold-ийг суллаж, төлбөр, eBarimt, email-ийг дахин оролдоно.
+  - Scheduled function бүх Netlify төлөвлөгөөнд ажиллана, гэхдээ зөвхөн нийтлэгдсэн production deploy дээр.
+  - Нэг удаагийн ажиллагаа 30 секундээс хэтрэхгүй. Үлдсэн ажил дараагийн удаад үргэлжилнэ.
 
 ## 5. AI stylist ба хамгаалалт
 
